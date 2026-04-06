@@ -1,0 +1,44 @@
+# Environment & secrets
+.env
+**/.env
+
+# Python caches
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# VS Code & Claude folders
+.vscode/
+.claude/
+**/.claude/
+**/.vscode/
+
+# Trading-specific caches & archives
+bt_cache/
+Archive/
+Logs/
+**/.Logs/
+
+# Large/temp data files (keeps your source .py and important results)
+backtest_results_*.csv
+cpcv_results.csv
+master_trades.csv
+scan_log_*.csv
+trade_log_*.csv
+backtest_results_day_summary.csv
+
+# Model files & binaries
+*.pkl
+*.pickle
+
+# Reports & images (uncomment if you want to keep them)
+# equity_curve.png
+# *.png
+# *.html
+
+# General ignores
+*.log
+.DS_Store
+Thumbs.db

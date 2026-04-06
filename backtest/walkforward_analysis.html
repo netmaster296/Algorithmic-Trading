@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Backtest Walk-Forward Analysis</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg: #0a0c0f;
+    --surface: #12151a;
+    --surface2: #1a1e26;
+    --border: #242831;
+    --green: #00e87a;
+    --red: #ff4d6a;
+    --amber: #ffb830;
+    --blue: #4da6ff;
+    --text: #e8eaed;
+    --muted: #6b7280;
+    --dim: #3a3f4a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 0 0 80px;
+  }
+
+  /* ── Header ────────────────────────────────────────────────────── */
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 32px 48px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .header-title { font-family: 'Space Mono', monospace; }
+  .header-title h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+  .header-title .sub { color: var(--muted); font-size: 12px; margin-top: 4px; font-weight: 400; }
+  .verdict {
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(255,75,107,0.1);
+    border: 1px solid rgba(255,75,107,0.3);
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+  }
+  .verdict-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+
+  /* ── Main layout ───────────────────────────────────────────────── */
+  .main { padding: 40px 48px; max-width: 1280px; }
+
+  /* ── KPI row ───────────────────────────────────────────────────── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+    margin-bottom: 36px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 16px;
+  }
+  .kpi .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px; }
+  .kpi .value { font-family: 'Space Mono', monospace; font-size: 22px; font-weight: 700; }
+  .kpi .delta { font-size: 11px; margin-top: 4px; color: var(--muted); }
+  .green { color: var(--green); }
+  .red { color: var(--red); }
+  .amber { color: var(--amber); }
+  .blue { color: var(--blue); }
+
+  /* ── Section headers ───────────────────────────────────────────── */
+  .section-title {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* ── Two column grid ───────────────────────────────────────────── */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+  .full-col { margin-bottom: 24px; }
+
+  /* ── Cards ─────────────────────────────────────────────────────── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+  }
+  .card h3 {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 20px;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card h3 .tag {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: 'Space Mono', monospace;
+  }
+  .tag-red { background: rgba(255,77,106,0.15); color: var(--red); border: 1px solid rgba(255,77,106,0.3); }
+  .tag-green { background: rgba(0,232,122,0.12); color: var(--green); border: 1px solid rgba(0,232,122,0.3); }
+  .tag-amber { background: rgba(255,184,48,0.12); color: var(--amber); border: 1px solid rgba(255,184,48,0.3); }
+
+  /* ── Chart areas ────────────────────────────────────────────────── */
+  .chart-wrap { position: relative; height: 180px; }
+  .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 100%; }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+  .bar-col .bar-label { font-size: 10px; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .bar-col .bar-value { font-size: 10px; color: var(--text); font-family: 'Space Mono', monospace; }
+  .bar-track { flex: 1; width: 100%; display: flex; align-items: flex-end; }
+  .bar { width: 100%; border-radius: 4px 4px 0 0; transition: opacity 0.2s; min-height: 4px; }
+  .bar:hover { opacity: 0.8; }
+
+  /* ── Equity curve ───────────────────────────────────────────────── */
+  svg.equity-curve { width: 100%; height: 200px; display: block; }
+
+  /* ── Walk-forward table ─────────────────────────────────────────── */
+  .wf-table { width: 100%; border-collapse: collapse; }
+  .wf-table th {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px;
+    color: var(--muted); font-weight: 500;
+    padding: 8px 12px; text-align: left;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Space Mono', monospace;
+  }
+  .wf-table td {
+    padding: 10px 12px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    border-bottom: 1px solid rgba(36,40,49,0.6);
+  }
+  .wf-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px; border-radius: 4px;
+    font-size: 10px; font-weight: 600;
+  }
+
+  /* ── Recommendation cards ───────────────────────────────────────── */
+  .rec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .rec-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .rec-card .rec-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1;
+    margin-bottom: 12px;
+    opacity: 0.15;
+  }
+  .rec-card .rec-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .rec-card .rec-body { font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .rec-card .rec-impact {
+    margin-top: 14px;
+    font-size: 11px;
+    font-family: 'Space Mono', monospace;
+    padding: 6px 10px;
+    border-radius: 6px;
+    display: inline-block;
+  }
+  .rec-high { border-left: 3px solid var(--green); }
+  .rec-med  { border-left: 3px solid var(--amber); }
+  .rec-low  { border-left: 3px solid var(--blue); }
+
+  /* ── Gate funnel ────────────────────────────────────────────────── */
+  .funnel { display: flex; flex-direction: column; gap: 6px; }
+  .funnel-row {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface2); border-radius: 6px; padding: 10px 14px;
+  }
+  .funnel-label { width: 180px; font-size: 12px; }
+  .funnel-bar-wrap { flex: 1; height: 20px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  .funnel-bar { height: 100%; border-radius: 3px; }
+  .funnel-count { width: 80px; text-align: right; font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); }
+
+  /* ── Signal table ───────────────────────────────────────────────── */
+  .sig-table { width: 100%; }
+  .sig-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(36,40,49,0.5); }
+  .sig-name { width: 200px; font-size: 12px; }
+  .sig-bar-wrap { flex: 1; height: 14px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  .sig-bar-inner { height: 100%; border-radius: 3px; }
+  .sig-wr { width: 50px; text-align: right; font-family: 'Space Mono', monospace; font-size: 11px; }
+  .sig-fired { width: 50px; text-align: right; font-family: 'Space Mono', monospace; font-size: 11px; color: var(--muted); }
+
+  /* ── Feature importance ─────────────────────────────────────────── */
+  .feat-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .feat-name { width: 220px; font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .feat-bar-wrap { flex: 1; height: 12px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  .feat-bar-inner { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--blue), #7c4fff); }
+  .feat-val { width: 50px; text-align: right; font-family: 'Space Mono', monospace; font-size: 11px; color: var(--blue); }
+
+  /* ── Hold time scatter (mini) ───────────────────────────────────── */
+  .hold-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .hold-cell {
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 14px 12px;
+    text-align: center;
+  }
+  .hold-cell .hc-range { font-size: 11px; color: var(--muted); margin-bottom: 6px; font-family: 'Space Mono', monospace; }
+  .hold-cell .hc-wr { font-size: 20px; font-weight: 700; font-family: 'Space Mono', monospace; margin-bottom: 2px; }
+  .hold-cell .hc-n { font-size: 10px; color: var(--dim); }
+  .hold-cell .hc-pnl { font-size: 11px; margin-top: 4px; font-family: 'Space Mono', monospace; }
+
+  /* ── Alert box ─────────────────────────────────────────────────── */
+  .alert {
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    font-size: 13px;
+    line-height: 1.7;
+    display: flex;
+    gap: 14px;
+  }
+  .alert-warn { background: rgba(255,184,48,0.07); border: 1px solid rgba(255,184,48,0.25); }
+  .alert-info { background: rgba(77,166,255,0.07); border: 1px solid rgba(77,166,255,0.2); }
+  .alert-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+  .alert strong { font-weight: 600; color: var(--text); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-title">
+    <h1>WALK-FORWARD BACKTEST ANALYSIS</h1>
+    <div class="sub">shitposttradebot · tick momentum strategy · 205 trades · 2016–2026</div>
+  </div>
+  <div class="verdict">
+    <div class="verdict-dot"></div>
+    UNDERPERFORMING — 2.8% CAGR vs 13.1% TARGET
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- KPIs -->
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Total Return</div>
+      <div class="value amber">+30.0%</div>
+      <div class="delta">9.7 years · need +242%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">CAGR</div>
+      <div class="value red">2.8%</div>
+      <div class="delta">target: 13.1%/yr</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Trades / Year</div>
+      <div class="value red">21</div>
+      <div class="delta">need ~100 for target</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Win Rate</div>
+      <div class="value amber">46.1%</div>
+      <div class="delta">avg win +9.88%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Profit Factor</div>
+      <div class="value green">1.80</div>
+      <div class="delta">good — frequency kills it</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Avg Hold</div>
+      <div class="value red">6.2 min</div>
+      <div class="delta">79% exit via stop</div>
+    </div>
+  </div>
+
+  <!-- Alert -->
+  <div class="alert alert-warn">
+    <div class="alert-icon">⚠</div>
+    <div>
+      <strong>Root cause is frequency, not edge.</strong>
+      The strategy has a positive profit factor (1.80) and the per-trade edge is real — but at 21 trades/year it compounds to only 2.8% CAGR.
+      The 5-min score gate (fm ≥ 9) alone is blocking <strong>1,016 additional symbol-days</strong> where the best score was ≥ 7.
+      Lowering that gate to 7.5 would grow the trade pool to ~513 entries — a 4× increase in frequency.
+      The ML model should remain <strong>disabled</strong> until the dataset reaches 500+ trades.
+    </div>
+  </div>
+
+  <!-- Walk-forward section -->
+  <div class="section-title">Walk-Forward Out-of-Sample Results</div>
+  <div class="full-col">
+    <div class="card">
+      <h3>Year-by-Year Performance (Expanding Training Window) <span class="tag tag-amber">OOS</span></h3>
+      <table class="wf-table">
+        <thead>
+          <tr>
+            <th>Test Year</th><th>Trades</th><th>Train N</th>
+            <th>Baseline WR</th><th>Baseline PnL</th>
+            <th>ML Best Thr</th><th>ML Filtered N</th><th>ML PnL</th><th>ML Blocked PnL</th><th>ML Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>2022</td><td>14</td><td>43</td>
+            <td class="red">21%</td><td class="red">-$350</td>
+            <td>0.75</td><td>3</td><td class="red">-$72</td><td class="red">-$279</td>
+            <td><span class="badge tag-amber">mild help</span></td>
+          </tr>
+          <tr>
+            <td>2023</td><td>14</td><td>57</td>
+            <td class="green">36%</td><td class="green">+$3,043</td>
+            <td>0.45</td><td>5</td><td class="green">+$2,419</td><td class="green">+$624</td>
+            <td><span class="badge tag-red">hurts</span></td>
+          </tr>
+          <tr>
+            <td>2024</td><td>28</td><td>71</td>
+            <td class="amber">32%</td><td class="red">-$352</td>
+            <td>0.60</td><td>4</td><td class="green">+$1,114</td><td class="red">-$1,466</td>
+            <td><span class="badge tag-green">helps</span></td>
+          </tr>
+          <tr>
+            <td>2025</td><td>95</td><td>99</td>
+            <td class="amber">39%</td><td class="green">+$12,270</td>
+            <td>0.65</td><td>5</td><td class="green">+$2,621</td><td class="green">+$9,649</td>
+            <td><span class="badge tag-red">badly hurts</span></td>
+          </tr>
+          <tr>
+            <td>2026</td><td>11</td><td>194</td>
+            <td class="green">55%</td><td class="red">-$554</td>
+            <td>0.40</td><td>6</td><td class="green">+$2,659</td><td class="red">-$3,213</td>
+            <td><span class="badge tag-green">helps</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px; font-size:12px; color:var(--muted); line-height:1.7;">
+        <strong style="color:var(--text);">Verdict:</strong> In 2025 (the year with the most data, 95 trades), the ML gate filters to 5 trades capturing only 21% of PnL.
+        The 90 blocked trades earned +$9,649 — the ML gate destroys that. Model needs 500+ samples before enabling.
+        In 2026 it works, but dataset is too small (n=11) to trust.
+      </div>
+    </div>
+  </div>
+
+  <!-- Year PnL bars + Equity curve -->
+  <div class="two-col">
+    <div class="card">
+      <h3>Annual PnL</h3>
+      <div class="chart-wrap">
+        <div class="bar-chart">
+          <!-- 2016: -195, 2017: -1017, 2018: -20, 2019: -683, 2020: -297, 2021: +3154, 2022: -350, 2023: +3043, 2024: -352, 2025: +12270, 2026: -554 -->
+          <!-- Max abs = 12270 -->
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$195</div>
+            <div class="bar-track"><div class="bar" style="height:1.6%; background:var(--red)"></div></div>
+            <div class="bar-label">'16</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$1k</div>
+            <div class="bar-track"><div class="bar" style="height:8.3%; background:var(--red)"></div></div>
+            <div class="bar-label">'17</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$20</div>
+            <div class="bar-track"><div class="bar" style="height:0.2%; background:var(--red)"></div></div>
+            <div class="bar-label">'18</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$683</div>
+            <div class="bar-track"><div class="bar" style="height:5.6%; background:var(--red)"></div></div>
+            <div class="bar-label">'19</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$297</div>
+            <div class="bar-track"><div class="bar" style="height:2.4%; background:var(--red)"></div></div>
+            <div class="bar-label">'20</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--green)">+$3.2k</div>
+            <div class="bar-track"><div class="bar" style="height:25.7%; background:var(--green)"></div></div>
+            <div class="bar-label">'21</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$350</div>
+            <div class="bar-track"><div class="bar" style="height:2.9%; background:var(--red)"></div></div>
+            <div class="bar-label">'22</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--green)">+$3k</div>
+            <div class="bar-track"><div class="bar" style="height:24.8%; background:var(--green)"></div></div>
+            <div class="bar-label">'23</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$352</div>
+            <div class="bar-track"><div class="bar" style="height:2.9%; background:var(--red)"></div></div>
+            <div class="bar-label">'24</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--green)">+$12k</div>
+            <div class="bar-track"><div class="bar" style="height:100%; background:var(--green)"></div></div>
+            <div class="bar-label">'25</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-value" style="color:var(--red)">-$554</div>
+            <div class="bar-track"><div class="bar" style="height:4.5%; background:var(--red)"></div></div>
+            <div class="bar-label">'26</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Cumulative Equity ($50k start)</h3>
+      <!-- Equity curve: 49805, 48788, 48768, 48085, 47788, 50941, 50591, 53634, 53282, 65553, 64999 -->
+      <svg class="equity-curve" viewBox="0 0 400 180" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#00e87a" stop-opacity="0.25"/>
+            <stop offset="100%" stop-color="#00e87a" stop-opacity="0.0"/>
+          </linearGradient>
+          <!-- Target line gradient -->
+          <linearGradient id="target-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#ff4d6a" stop-opacity="0.4"/>
+            <stop offset="100%" stop-color="#ff4d6a" stop-opacity="0.9"/>
+          </linearGradient>
+        </defs>
+        <!-- Grid lines -->
+        <line x1="0" y1="170" x2="400" y2="170" stroke="#242831" stroke-width="1"/>
+        <line x1="0" y1="128" x2="400" y2="128" stroke="#242831" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="0" y1="85" x2="400" y2="85" stroke="#242831" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="0" y1="42" x2="400" y2="42" stroke="#242831" stroke-width="1" stroke-dasharray="4,4"/>
+        <!-- Labels -->
+        <text x="4" y="173" fill="#6b7280" font-size="9" font-family="Space Mono">$47k</text>
+        <text x="4" y="131" fill="#6b7280" font-size="9" font-family="Space Mono">$53k</text>
+        <text x="4" y="88" fill="#6b7280" font-size="9" font-family="Space Mono">$59k</text>
+        <text x="4" y="45" fill="#6b7280" font-size="9" font-family="Space Mono">$65k</text>
+        <!-- Equity: map 47000-66000 → 170-10 px (160px range), x: 11 points 0-400 -->
+        <!-- Scale: y = 170 - (val - 47000) / (66000-47000) * 160 -->
+        <!-- 49805→146, 48788→155, 48768→155, 48085→160, 47788→163, 50941→133, 50591→136, 53634→110, 53282→113, 65553→15, 64999→19 -->
+        <path d="M 0,146 L 40,155 L 80,155 L 120,160 L 160,163 L 200,133 L 240,136 L 280,110 L 320,113 L 360,15 L 400,19"
+              fill="none" stroke="var(--green)" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M 0,146 L 40,155 L 80,155 L 120,160 L 160,163 L 200,133 L 240,136 L 280,110 L 320,113 L 360,15 L 400,19 L 400,170 L 0,170 Z"
+              fill="url(#grad)"/>
+        <!-- Target line: +242% over 10yr from 50000 = 121000 at x=400. At x=0, val=50000→168 -->
+        <!-- At x=400: val=121000 → way above chart, so clip to chart. Let's show 13.1%/yr: y(t) = 170 - (50000*1.131^t - 47000)/19000*160 -->
+        <!-- t: 0→10, x: 0→400, y at t=0: 50000→y=170-(3000/19000)*160=170-25=145; t=10: 121000→above chart -->
+        <!-- Draw to where it exits top: 65k at x≈360 = t≈9 → y=10; extrapolate to find where -->
+        <!-- Simplified: draw dashed red from (0,145) to (400,-200) but clip to viewport -->
+        <!-- More practical: show to y=10 only -->
+        <path d="M 0,145 L 355,10" fill="none" stroke="url(#target-grad)" stroke-width="1.5" stroke-dasharray="6,4"/>
+        <!-- Legend -->
+        <rect x="230" y="145" width="10" height="3" rx="1" fill="var(--green)"/>
+        <text x="244" y="149" fill="#e8eaed" font-size="9" font-family="DM Sans">Actual</text>
+        <rect x="230" y="155" width="10" height="1.5" rx="1" fill="var(--red)" opacity="0.6"/>
+        <text x="244" y="160" fill="#6b7280" font-size="9" font-family="DM Sans">+13.1%/yr target</text>
+        <!-- Dot at 2025 spike -->
+        <circle cx="360" cy="15" r="4" fill="var(--green)" stroke="var(--bg)" stroke-width="2"/>
+        <text x="330" y="12" fill="var(--green)" font-size="9" font-family="Space Mono">$65.6k</text>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Hold time analysis -->
+  <div class="section-title">Exit & Hold Time Analysis</div>
+  <div class="full-col card" style="margin-bottom:24px">
+    <h3>Win Rate by Hold Duration <span class="tag tag-green">KEY INSIGHT</span></h3>
+    <div class="hold-grid">
+      <div class="hold-cell">
+        <div class="hc-range">0–2 min</div>
+        <div class="hc-wr red">43%</div>
+        <div class="hc-n">58 trades</div>
+        <div class="hc-pnl red">avg -$26</div>
+      </div>
+      <div class="hold-cell">
+        <div class="hc-range">2–5 min</div>
+        <div class="hc-wr amber">44%</div>
+        <div class="hc-n">46 trades</div>
+        <div class="hc-pnl green">avg +$159</div>
+      </div>
+      <div class="hold-cell">
+        <div class="hc-range">5–10 min</div>
+        <div class="hc-wr amber">37%</div>
+        <div class="hc-n">73 trades</div>
+        <div class="hc-pnl green">avg +$12</div>
+      </div>
+      <div class="hold-cell">
+        <div class="hc-range">10–20 min</div>
+        <div class="hc-wr green" style="font-size:22px">65%</div>
+        <div class="hc-n">17 trades</div>
+        <div class="hc-pnl green">avg +$435 ↑</div>
+      </div>
+      <div class="hold-cell" style="border: 1px solid rgba(0,232,122,0.3)">
+        <div class="hc-range">20–60 min</div>
+        <div class="hc-wr green" style="color:var(--green);font-size:24px">100%</div>
+        <div class="hc-n">5 trades</div>
+        <div class="hc-pnl green">avg +$821 ↑↑</div>
+      </div>
+      <div class="hold-cell">
+        <div class="hc-range">60m+</div>
+        <div class="hc-wr" style="color:var(--dim)">—</div>
+        <div class="hc-n">0 trades</div>
+        <div class="hc-pnl" style="color:var(--dim)">none</div>
+      </div>
+    </div>
+    <div class="alert alert-info" style="margin-top:16px; margin-bottom:0">
+      <div class="alert-icon">💡</div>
+      <div>
+        <strong>The 0–2 min stop bucket (58 trades) is averaging -$26/trade</strong> — these are noise exits where the trailing stop fires before the move develops.
+        If 30% of the 58 ultra-fast stops could be held to 5+ minutes (by widening the initial stop from 8% to ~12% ATR-based), 
+        the expected gain per trade shifts from -$26 → +$100, adding ~+$1,800/yr to PnL.
+      </div>
+    </div>
+  </div>
+
+  <!-- Gate funnel -->
+  <div class="section-title">Entry Gate Funnel (Latest Backtest Run)</div>
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="card">
+      <h3>Symbol-Day Rejection Waterfall</h3>
+      <div class="funnel">
+        <div class="funnel-row">
+          <div class="funnel-label">Symbol-days evaluated</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:100%; background:var(--blue)"></div></div>
+          <div class="funnel-count">5,349</div>
+        </div>
+        <div class="funnel-row">
+          <div class="funnel-label">Passed RVOL / candle gate</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:93.7%; background:var(--blue)"></div></div>
+          <div class="funnel-count">5,010</div>
+        </div>
+        <div class="funnel-row">
+          <div class="funnel-label">Reached scoring</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:20%; background:var(--amber)"></div></div>
+          <div class="funnel-count">1,066</div>
+        </div>
+        <div class="funnel-row">
+          <div class="funnel-label">5min gate blocked (fm&lt;9)</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:19%; background:var(--red); opacity:0.7"></div></div>
+          <div class="funnel-count red">1,016</div>
+        </div>
+        <div class="funnel-row">
+          <div class="funnel-label">Score too low</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:19.4%; background:var(--red); opacity:0.5"></div></div>
+          <div class="funnel-count red">1,037</div>
+        </div>
+        <div class="funnel-row" style="border: 1px solid rgba(0,232,122,0.3)">
+          <div class="funnel-label" style="color:var(--green)">Trades taken</div>
+          <div class="funnel-bar-wrap"><div class="funnel-bar" style="width:2.4%; background:var(--green)"></div></div>
+          <div class="funnel-count green">128</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Gate Threshold Simulation</h3>
+      <table class="wf-table">
+        <thead>
+          <tr><th>fm_score Gate</th><th>Est. Trades</th><th>Trade Multiplier</th><th>Est. CAGR</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>≥ 9.0 <span style="color:var(--muted);font-size:10px">(current)</span></td>
+            <td>128</td>
+            <td>1.0×</td>
+            <td class="red">~2.8%</td>
+          </tr>
+          <tr>
+            <td>≥ 8.0</td>
+            <td>~468</td>
+            <td>3.7×</td>
+            <td class="amber">~8–10%</td>
+          </tr>
+          <tr>
+            <td>≥ 7.5</td>
+            <td>~513</td>
+            <td>4.0×</td>
+            <td class="amber">~9–11%</td>
+          </tr>
+          <tr>
+            <td>≥ 7.0</td>
+            <td>~540+</td>
+            <td>4.2×</td>
+            <td class="green">~10–13%</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px; font-size:12px; color:var(--muted); line-height:1.6;">
+        fm 7–9 bucket: <strong style="color:var(--text)">36% WR, avg +$40/trade</strong> — still positive EV.
+        The drop from 46% (fm≥9) to 36% (fm 7–9) is manageable with proper position sizing.
+        Run a targeted backtest with <code style="background:var(--surface2);padding:2px 6px;border-radius:4px">FIVEMIN_SCORE_MIN_ENTRY = 7.5</code> to validate.
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature importance + Signal WR -->
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="card">
+      <h3>Feature Importance (GradientBoosting) <span class="tag tag-amber">ML</span></h3>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <!-- top 12 features scaled to max 0.1135 = 100% -->
+        <div class="feat-row"><div class="feat-name">ml_rvol</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:100%"></div></div><div class="feat-val">11.4%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_rsi</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:79.3%"></div></div><div class="feat-val">9.0%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_dvol_5m_est</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:79.1%"></div></div><div class="feat-val">9.0%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_tick_bars</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:69.7%"></div></div><div class="feat-val">7.9%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_move_freshness_pct</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:64.4%"></div></div><div class="feat-val">7.3%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_gap_retention</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:62.0%"></div></div><div class="feat-val">7.0%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_velocity_pct</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:57.3%"></div></div><div class="feat-val">6.5%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_gap_up_pct</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:54.0%"></div></div><div class="feat-val">6.1%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_sig_BullEngulf</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:45.1%"></div></div><div class="feat-val">5.1%</div></div>
+        <div class="feat-row"><div class="feat-name">bull_score</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:44.2%"></div></div><div class="feat-val">5.0%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_entry_hour_utc</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:39.5%"></div></div><div class="feat-val">4.5%</div></div>
+        <div class="feat-row"><div class="feat-name">ml_pm_high_pct</div><div class="feat-bar-wrap"><div class="feat-bar-inner" style="width:30.6%"></div></div><div class="feat-val">3.5%</div></div>
+      </div>
+      <div style="margin-top:14px;font-size:11px;color:var(--muted)">
+        RVOL and RSI are the two strongest predictors — not 5-min pattern signals. This supports using them as primary gates rather than pattern gates.
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Signal Win Rates (sorted by WR delta)</h3>
+      <div class="sig-table">
+        <!-- Sorted by WR_when_fired descending -->
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--green)">MoveFreshness</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:84%; background:var(--green); opacity:0.7"></div></div>
+          <div class="sig-wr green">42%</div>
+          <div class="sig-fired">9%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--green)">GapUp</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:86%; background:var(--green); opacity:0.6"></div></div>
+          <div class="sig-wr green">43%</div>
+          <div class="sig-fired">11%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name">BullEngulf</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:76%; background:var(--blue); opacity:0.7"></div></div>
+          <div class="sig-wr blue">38%</div>
+          <div class="sig-fired">50%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name">MACDBullish</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:74%; background:var(--blue); opacity:0.6"></div></div>
+          <div class="sig-wr blue">37%</div>
+          <div class="sig-fired">31%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name">VWAPReclaim</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:72%; background:var(--blue); opacity:0.5"></div></div>
+          <div class="sig-wr blue">36%</div>
+          <div class="sig-fired">4%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--red)">Velocity</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:20%; background:var(--red); opacity:0.7"></div></div>
+          <div class="sig-wr red">10%</div>
+          <div class="sig-fired">6%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--red)">IntradayBreakout</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:26%; background:var(--red); opacity:0.7"></div></div>
+          <div class="sig-wr red">13%</div>
+          <div class="sig-fired">5%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--red)">HTFAlignment</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:28%; background:var(--red); opacity:0.7"></div></div>
+          <div class="sig-wr red">14%</div>
+          <div class="sig-fired">2%</div>
+        </div>
+        <div class="sig-row">
+          <div class="sig-name" style="color:var(--red)">HigherHighsNoVWAP</div>
+          <div class="sig-bar-wrap"><div class="sig-bar-inner" style="width:5%; background:var(--red); opacity:0.9"></div></div>
+          <div class="sig-wr red">0%</div>
+          <div class="sig-fired">3%</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:10px;color:var(--dim);display:flex;gap:16px">
+        <span>WR% — win rate when signal fires</span>
+        <span>fired% — frequency across all trades</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recommendations -->
+  <div class="section-title">Action Plan — Path to +13% CAGR</div>
+  <div class="rec-grid" style="margin-bottom:24px">
+
+    <div class="rec-card rec-high">
+      <div class="rec-num" style="color:var(--green)">01</div>
+      <div class="rec-title">Lower fm_score gate from 9.0 → 7.5</div>
+      <div class="rec-body">
+        1,016 days were blocked by the fm ≥ 9 gate. Median best_fivemin_score on those days was 7.5.
+        The fm 7–9 bucket still produces 36% WR with avg +$40/trade — positive EV.
+        This change alone could grow annual trades from 21 → ~85, providing the volume needed for the ML model and compounding.
+        <br><br>
+        <code style="font-size:10px; background:rgba(0,0,0,0.3); padding:3px 7px; border-radius:4px">FIVEMIN_SCORE_MIN_ENTRY = 7.5</code>
+      </div>
+      <div class="rec-impact" style="background:rgba(0,232,122,0.1);color:var(--green)">IMPACT: +300–400% trade frequency</div>
+    </div>
+
+    <div class="rec-card rec-high">
+      <div class="rec-num" style="color:var(--green)">02</div>
+      <div class="rec-title">Widen initial stop — ATR-based, not flat 8%</div>
+      <div class="rec-body">
+        79% of exits are stops, averaging only 5 minutes hold time. The 0–2 min bucket (58 trades) averages -$26/trade — these are noise exits.
+        Trades held 10–20 min hit 65% WR and +$435 avg. Trades held 20–60 min are 100% WR.
+        <br><br>
+        Replace <code style="font-size:10px; background:rgba(0,0,0,0.3); padding:3px 7px; border-radius:4px">TRAIL_PCT = 0.08</code> with an ATR-based initial stop: <code style="font-size:10px; background:rgba(0,0,0,0.3); padding:3px 7px; border-radius:4px">max(0.08, 2.5 × ATR/price)</code>.
+        For a $1 stock with 5¢ ATR, that's a 12.5% initial stop — letting the trade breathe.
+      </div>
+      <div class="rec-impact" style="background:rgba(0,232,122,0.1);color:var(--green)">IMPACT: +$1,500–2,000 rescued/yr</div>
+    </div>
+
+    <div class="rec-card rec-med">
+      <div class="rec-num" style="color:var(--amber)">03</div>
+      <div class="rec-title">Do NOT enable ML gate yet</div>
+      <div class="rec-body">
+        Walk-forward validation shows the ML gate badly hurts 2025 (+12k baseline → +$2.6k filtered).
+        The 5-fold OOF precision tops at 48% (thr=0.70) — barely better than the 46% baseline win rate.
+        With only 205 samples, the model cannot reliably separate winners from losers out-of-sample.
+        <br><br>
+        <strong>Target: 500+ trades.</strong> First implement rec #1 (lower fm gate), run another
+        universe backtest, then retrain. At 500 trades, precision should reach 55%+ OOF.
+      </div>
+      <div class="rec-impact" style="background:rgba(255,184,48,0.1);color:var(--amber)">THRESHOLD: need 500 trades first</div>
+    </div>
+
+    <div class="rec-card rec-med">
+      <div class="rec-num" style="color:var(--amber)">04</div>
+      <div class="rec-title">Tighten bull_score floor to 10 (drop 8–10 band)</div>
+      <div class="rec-body">
+        Bull score 8–10: 47% WR, +$121 avg. Bull score 12–14: 55% WR, +$175 avg.
+        The 8–10 band adds frequency but slightly dilutes precision.
+        After lowering fm_score gate (which generates more volume), add a complementary
+        rule: only take trades with bull_score ≥ 10 unless 5-min score ≥ 9 (keep the high-confidence shortcut).
+        <br><br>
+        <code style="font-size:10px; background:rgba(0,0,0,0.3); padding:3px 7px; border-radius:4px">effective_min_bs = 10 if fm_score &lt; 9 else 8</code>
+      </div>
+      <div class="rec-impact" style="background:rgba(255,184,48,0.1);color:var(--amber)">IMPACT: +2–3% WR improvement</div>
+    </div>
+
+    <div class="rec-card rec-med">
+      <div class="rec-num" style="color:var(--amber)">05</div>
+      <div class="rec-title">Runner mode: drop RUNNER_RVOL threshold 12x → 8x</div>
+      <div class="rec-body">
+        RVOL is the #1 ML feature (11.4% importance). Stocks with 8–12x RVOL that are already
+        moving 10%+ should also suppress the EMA soft-exit gate — they're trending, not topping.
+        Currently runner mode requires rvol ≥ 12x AND gain ≥ 5%. Drop to rvol ≥ 8x — these
+        are the stocks producing the 20–60 min 100% WR trades.
+        <br><br>
+        <code style="font-size:10px; background:rgba(0,0,0,0.3); padding:3px 7px; border-radius:4px">RUNNER_RVOL_THRESHOLD = 8.0</code>
+      </div>
+      <div class="rec-impact" style="background:rgba(255,184,48,0.1);color:var(--amber)">IMPACT: longer holds on runners</div>
+    </div>
+
+    <div class="rec-card rec-low">
+      <div class="rec-num" style="color:var(--blue)">06</div>
+      <div class="rec-title">Remove Velocity, HTFAlignment, HigherHighsNoVWAP</div>
+      <div class="rec-body">
+        Three signals have ≤ 14% win rates when they fire — well below the 34% baseline:
+        <strong>Velocity</strong> (10% WR), <strong>HTFAlignment</strong> (14% WR), <strong>HigherHighsNoVWAP</strong> (0% WR).
+        HigherHighsNoVWAP already carries a -2.0 penalty but still leaks noise.
+        Remove all three from scoring — they consume weight budget with negative signal.
+        <br><br>
+        HTFAlignment in particular fires on 2% of trades at 14% WR — it's a pure drag.
+      </div>
+      <div class="rec-impact" style="background:rgba(77,166,255,0.1);color:var(--blue)">IMPACT: cleaner scoring, +1–2% WR</div>
+    </div>
+  </div>
+
+  <!-- ML model status -->
+  <div class="section-title">ML Model Status</div>
+  <div class="alert alert-info" style="margin-bottom:0">
+    <div class="alert-icon">🤖</div>
+    <div>
+      <strong>Model trained and .pkl files saved</strong> — <code style="background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:4px">trade_ml_model.pkl</code> and <code style="background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:4px">trade_ml_scaler.pkl</code> are ready.
+      Production threshold set to <strong>0.30</strong> (maximum recall — keep all likely winners).
+      5-fold OOF precision: <strong>40.9% at thr=0.30</strong>, <strong>48.0% at thr=0.70</strong>.
+      Keep <code style="background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:4px">ML_GATE_ENABLED = False</code> until dataset reaches 500+ trades.
+      Next action: copy both .pkl files to the backtest directory alongside <code>backtest_tickv5.py</code>.
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
